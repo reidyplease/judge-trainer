@@ -1,0 +1,37 @@
+# Cloudflare configuration for Judge Trainer.
+name = "judge-trainer"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+
+# The screens (HTML, CSS, JS) in /public. /api/* and /auth/* go to the Worker code first.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/auth/*"]
+
+# The database. Replace database_id with the ID Cloudflare shows after creating the "judge-trainer" D1 database.
+[[d1_databases]]
+binding = "DB"
+database_name = "judge-trainer"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Hourly job: closes sets, sends reminders, re-checks videos.
+[triggers]
+crons = ["0 * * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+APP_NAME = "Judge Trainer"
+# The address people use, without a trailing slash, e.g. https://judge.example.com
+APP_URL = ""
+# The sender for emails. Must be on a domain verified in Resend.
+EMAIL_FROM = "Judge Trainer <noreply@example.com>"
+# This email becomes the first administrator the first time it signs in.
+ADMIN_EMAIL = ""
+# "true" shows sign-in links on screen when email isn't set up yet. Set to "false" before inviting anyone.
+DEV_MODE = "true"
+# RESEND_API_KEY is a secret: add it in the Cloudflare dashboard (Settings → Variables and Secrets), never here.

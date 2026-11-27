@@ -1,0 +1,70 @@
+# Judge Trainer (working name)
+
+Practice judging for the Australasian Guild of Barbershop Judges. Category leaders build sets of YouTube performances; invited judges hear a random 20-second clip of each, once, and give a score out of 100, one thing done well and the most important thing to work on (25 words each). When a set closes, everyone sees the spread of scores; leaders see names and comments and can run a discussion with the presenter view.
+
+The full product specification lives in the "Barbershop Judge Trainer — Product Specification" doc.
+
+## How it's built
+
+| Part | What it is |
+|---|---|
+| `public/` | The screens: `index.html`, `styles.css`, `app.js`. Plain JavaScript, no build step. |
+| `src/` | The server code (a Cloudflare Worker): sign-in, sets, judging, results, the hourly job. |
+| `migrations/` | The database design. Cloudflare applies new files here automatically on deploy. |
+| `wrangler.toml` | Cloudflare settings: database link, hourly schedule, app name, email sender. |
+
+Hosting: one Cloudflare Worker serves the screens and the API, stores data in a Cloudflare D1 database, and runs an hourly job (closing sets, reminders, re-checking videos). Email goes through Resend.
+
+## One-time setup (about 30 minutes)
+
+### 1. Create the database
+1. Cloudflare dashboard → **Storage & Databases → D1 SQL Database → Create**.
+2. Name it `judge-trainer`, location **Oceania** if offered. Create.
+3. Copy its **Database ID**. Put it in `wrangler.toml` in place of `REPLACE_WITH_D1_DATABASE_ID` (or send it to Claude to do).
+
+### 2. Connect GitHub to Cloudflare
+1. Cloudflare dashboard → **Workers & Pages → Create → Import a repository**.
+2. Connect GitHub and choose `reidyplease/judge-trainer`.
+3. Build settings:
+   - Deploy command: `npm run deploy`
+   - Leave the build command empty.
+4. Deploy. From now on every change pushed to the `main` branch updates the live app by itself.
+
+### 3. Set the app's details
+In `wrangler.toml` (Claude can do this):
+- `APP_URL` — the address, e.g. `https://judge.example.com`
+- `ADMIN_EMAIL` — your email; it becomes administrator the first time you sign in
+- `EMAIL_FROM` — e.g. `Judge Trainer <noreply@judge.example.com>`
+- `DEV_MODE` — leave `"true"` while testing (sign-in links show on screen); set to `"false"` before inviting real judges.
+
+### 4. Email (Resend)
+1. Sign up at resend.com (free tier: about 3,000 emails a month).
+2. **Domains → Add domain**, enter your domain, and add the DNS records it shows in Cloudflare (DNS tab). This stops emails landing in junk.
+3. **API Keys → Create**. Copy the key.
+4. Cloudflare → your `judge-trainer` Worker → **Settings → Variables and Secrets → Add** → type *Secret*, name `RESEND_API_KEY`, paste the key.
+
+### 5. Your web address
+Cloudflare → the Worker → **Settings → Domains & Routes → Add → Custom domain**, e.g. `judge.yourdomain.com`.
+
+## First use
+1. Open the app and sign in with your `ADMIN_EMAIL`.
+2. **Admin** → add each category leader (role *leader*, their category).
+3. Leaders sign in, create a set, paste YouTube links, invite judges (mark certified judges), and publish.
+
+## How the scoring works
+- Each clip's random start is chosen by the server when the video is added. Nobody, including the leader, sees it until the set closes.
+- Benchmark = the median of certified judges' scores for that clip, across every set that used it, once there are at least 5. A judge is never compared with a benchmark that includes their own score, so a certified judge needs 5 *other* certified scores on a clip.
+- Judge figures (average gap, lean) appear once 10 of their clips have a benchmark.
+- Thresholds, clip length and the word limit can be changed in **Admin → Settings**.
+
+## Local testing (for developers)
+```
+npm install
+npm run dev          # http://localhost:8787
+```
+Create a `.dev.vars` file with `ADMIN_EMAIL=you@example.com`, `DEV_MODE=true`, and `SKIP_VIDEO_CHECK=true` (skips the YouTube check when offline).
+
+## Known limitations
+- iPhones sometimes won't start a video from a button press; the judge is asked to tap the video once.
+- The YouTube video ID is visible to a technically minded judge during judging, so blind judging relies on good faith.
+- Video length is measured in the leader's browser when adding videos, so leaders should add videos on a computer and keep the page open until it finishes.
