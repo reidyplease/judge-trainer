@@ -14,7 +14,7 @@ run_worker_first = ["/api/*", "/auth/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "judge-trainer"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "b3cf525e-0b61-4934-ad55-ee1abd4438e2"
 migrations_dir = "migrations"
 
 # Hourly job: closes sets, sends reminders, re-checks videos.
@@ -31,7 +31,7 @@ APP_URL = "https://judges.cantavoci.com"
 # The sender for emails. Must be on a domain verified in Resend.
 EMAIL_FROM = "Cantavoci Judge Training <noreply@cantavoci.com>"
 # This email becomes the first administrator the first time it signs in.
-ADMIN_EMAIL = ""
+ADMIN_EMAIL = "reidyplease@gmail.com"
 # Shared Cantavoci sign-in: on this domain and its subdomains, one login works across all Cantavoci apps.
 COOKIE_DOMAIN = "cantavoci.com"
 # "true" shows sign-in links on screen when email isn't set up. It only works on your own computer
