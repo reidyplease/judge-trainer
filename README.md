@@ -88,3 +88,12 @@ worked out per clip **per category**, so Singing, Music and Performance scores a
 To test locally: `npx wrangler d1 migrations apply DB --local`, then
 `npx wrangler dev --local --var DEV_MODE:true --var SKIP_VIDEO_CHECK:true --var APP_URL:http://localhost:8787 --var COOKIE_DOMAIN:`
 and in another terminal `node tests/panel-sets.test.mjs`.
+
+## Sign-in codes, home-screen app and Help
+- Every sign-in email carries a link **and** a 6-digit code (migration 0003). Either works once, for 15 minutes.
+  The code exists for the home-screen app on iPhone, which keeps its own sign-in separate from Safari. Each code
+  allows 5 wrong guesses, and at most 5 sign-in emails can be requested per address per hour.
+- The app is installable ("Add to Home Screen"): `public/manifest.webmanifest`, icons in `public/icons/`, and a
+  small service worker (`public/sw.js`) that only provides an offline page — pages, scores and the API are never cached.
+- In-app help: `public/help.html` (judges, leaders, panel sets, install steps), screenshots in `public/help/`.
+- Tests: `node tests/signin-codes.test.mjs` (run on a fresh local database — it uses up the admin's hourly sign-in limit).

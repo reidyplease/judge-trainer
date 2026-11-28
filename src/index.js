@@ -11,6 +11,7 @@ import { hourly } from './cron.js';
 const routes = [
   ['POST', '/api/auth/request', (p, r, me, env) => auth.requestLink(r, env)],
   ['POST', '/api/auth/verify', (p, r, me, env) => auth.verify(r, env)],
+  ['POST', '/api/auth/verify-code', (p, r, me, env) => auth.verifyCode(r, env)],
   ['POST', '/api/auth/logout', (p, r, me, env) => auth.logout(r, env)],
 
   ['GET', '/api/me', (p, r, me, env) => admin.me(me, env)],

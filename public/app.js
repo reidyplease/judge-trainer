@@ -69,17 +69,20 @@ function render() {
 
 function renderNav() {
   const p = state.person;
-  if (!p) { $('#nav').innerHTML = ''; return; }
+  if (!p) { $('#nav').innerHTML = '<a href="/help.html">Help</a>'; return; }
   $('#nav').innerHTML = `
     <a href="#/">Home</a>
     ${p.role !== 'judge' ? '<a href="#/category">My category</a>' : ''}
     ${p.role === 'admin' ? '<a href="#/admin">Admin</a>' : ''}
+    <a href="/help.html${p.role === 'judge' ? '#judges' : '#leaders'}">Help</a>
     <a href="#/profile">${esc(p.name || 'Profile')}</a>
     <a href="#" id="signout">Sign out</a>`;
   $('#signout').onclick = async (e) => { e.preventDefault(); await api('POST', '/api/auth/logout'); state.person = null; location.hash = '#/'; render(); };
 }
 
 // ---------------- sign in ----------------
+// Two ways in, from one email: click the link, or type the 6-digit code here. The code matters for the
+// home-screen app on iPhone, which keeps its own sign-in separate from Safari (where email links open).
 function viewSignIn() {
   const pre = new URLSearchParams(location.search).get('email') || '';
   app().innerHTML = `
@@ -90,11 +93,18 @@ function viewSignIn() {
       <form id="f">
         <label for="email">Your email address</label>
         <input id="email" type="email" autocomplete="email" required value="${esc(pre)}">
-        <div class="actions"><button class="primary" id="go">Email me a sign-in link</button></div>
+        <div class="actions"><button class="primary" id="go">Email me a sign-in code</button></div>
         <p id="msg" class="msg"></p>
       </form>
-      <p class="meta">No password needed. The link works once and expires after 15 minutes. You need to have been invited first.</p>
-      <p class="meta"><a href="/privacy.html">Privacy notice</a></p>
+      <form id="cf" class="hidden">
+        <label for="code">6-digit code from the email</label>
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" placeholder="123 456" style="font-size:1.4rem;letter-spacing:.2em;max-width:220px">
+        <div class="actions"><button class="primary" id="cgo">Sign in</button><button type="button" class="secondary" id="again">Use a different email</button></div>
+        <p id="cmsg" class="msg"></p>
+        <p class="meta">Or click the link in the same email.</p>
+      </form>
+      <p class="meta">No password needed. You need to have been invited first.</p>
+      <p class="meta"><a href="/help.html">Help</a> · <a href="/privacy.html">Privacy notice</a></p>
     </div>
   </div>`;
   $('#f').onsubmit = async (e) => {
@@ -103,10 +113,20 @@ function viewSignIn() {
     try {
       const d = await api('POST', '/api/auth/request', { email: $('#email').value });
       showMsg($('#msg'), d.message, true);
-      if (d.devLink) $('#msg').insertAdjacentHTML('beforeend', `<br><b>Test mode:</b> <a href="${esc(d.devLink)}">sign in here</a>`);
+      if (d.devLink) $('#msg').insertAdjacentHTML('beforeend', `<br><b>Test mode:</b> code ${esc(d.devCode)} · <a href="${esc(d.devLink)}">or sign in here</a>`);
+      $('#cf').classList.remove('hidden'); $('#code').focus();
     } catch (err) { showMsg($('#msg'), err.message); }
     busy(btn, false);
   };
+  $('#cf').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('#cgo'); busy(btn, true, 'Signing in…');
+    try {
+      await api('POST', '/api/auth/verify-code', { email: $('#email').value, code: $('#code').value });
+      location.hash = '#/'; location.reload();
+    } catch (err) { showMsg($('#cmsg'), err.message); busy(btn, false); }
+  };
+  $('#again').onclick = () => { $('#cf').classList.add('hidden'); $('#msg').textContent = ''; $('#email').focus(); };
 }
 
 // ---------------- profile ----------------
@@ -788,4 +808,10 @@ async function viewAdmin() {
       state.settings = s; showMsg($('#smsg'), 'Saved.', true);
     } catch (err) { showMsg($('#smsg'), err.message); }
   };
+}
+
+// ---------------- installable app ----------------
+// Registering the service worker lets phones and computers install the app to the home screen.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
