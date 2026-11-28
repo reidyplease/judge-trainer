@@ -94,6 +94,7 @@ function viewSignIn() {
         <p id="msg" class="msg"></p>
       </form>
       <p class="meta">No password needed. The link works once and expires after 15 minutes. You need to have been invited first.</p>
+      <p class="meta"><a href="/privacy.html">Privacy notice</a></p>
     </div>
   </div>`;
   $('#f').onsubmit = async (e) => {
@@ -133,13 +134,14 @@ async function viewProfile(firstTime) {
           <li>keep everything in the app private — don't share scores, comments or song lists outside it;</li>
           <li>judge independently — don't discuss clips with other judges until a set has closed.</li>
         </ul>
+        <p class="meta">See the <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a> for how your information is used.</p>
         <label class="check"><input type="checkbox" id="agree"> I agree</label>
       </div>`}
       <div class="actions"><button class="primary" id="save">${firstTime ? 'Continue' : 'Save'}</button></div>
       <p id="msg" class="msg"></p>
     </form>
   </div>
-  <div class="card"><h2>Privacy</h2><p class="meta">The app stores your name, email, country, time zone, and the scores and comments you enter. Category leaders see your scores and comments; other judges never see your name next to a score. To have your details removed, ask the app's administrator. Your scores then stay in clip benchmarks but are no longer linked to you.</p></div>`;
+  <div class="card"><h2>Privacy</h2><p class="meta">The app stores your name, email, country, time zone, and the scores and comments you enter. Category leaders see your scores and comments; other judges never see your name next to a score. To have your details removed, ask the app's administrator. Your scores then stay in clip benchmarks but are no longer linked to you. <a href="/privacy.html">Read the full privacy notice</a>.</p></div>`;
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     try {
