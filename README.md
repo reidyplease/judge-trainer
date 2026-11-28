@@ -50,6 +50,8 @@ email, so nobody re-registers.
 2. **Domains → Add domain**, enter your domain, and add the DNS records it shows in Cloudflare (DNS tab). This stops emails landing in junk.
 3. **API Keys → Create**. Copy the key.
 4. Cloudflare → your `judge-trainer` Worker → **Settings → Variables and Secrets → Add** → type *Secret*, name `RESEND_API_KEY`, paste the key.
+   The name must be exactly `RESEND_API_KEY` — underscores, not hyphens. With any other name the app quietly logs
+   emails instead of sending them (sign-in links never arrive).
 
 ### 5. Your web address
 Cloudflare → the Worker → **Settings → Domains & Routes → Add → Custom domain**, e.g. `judge.yourdomain.com`.
