@@ -62,10 +62,14 @@ th{color:var(--muted);font-weight:600;border-top:0}
 
 /* Player */
 .stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
-.stage .yt,.stage iframe{position:absolute;inset:0;width:100%;height:100%}
+/* The YouTube player is made taller than the visible 16:9 box by --tz above and below. YouTube then letterboxes
+   the video into the middle (exactly filling the box) and draws its title bar in the strip above it, which sits
+   outside the box and is clipped. So the group/song title stays hidden without covering any of the picture. */
+.stage{--tz:72px}
+.stage .yt{position:absolute;left:0;right:0;top:calc(-1 * var(--tz));bottom:calc(-1 * var(--tz))}
+.stage .yt iframe,.stage .yt>div{position:absolute;inset:0;width:100%;height:100%}
 .cover{position:absolute;inset:0;background:#0b0f17;color:#cfd6e4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;pointer-events:none}
 .cover .bigtxt{font-size:2.6rem;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
-.titlemask{position:absolute;left:0;right:0;top:0;height:20%;background:#000;pointer-events:none}
 .clipbar{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
 .countdown{font-variant-numeric:tabular-nums;font-weight:700;font-size:1.1rem;min-width:50px}
 .scorebox{display:flex;align-items:center;gap:12px}

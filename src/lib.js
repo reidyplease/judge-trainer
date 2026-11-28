@@ -95,7 +95,7 @@ export async function getSettings(env) {
   return {
     benchmark_min_scores: s.benchmark_min_scores || 3,
     judge_min_clips: s.judge_min_clips || 10,
-    clip_seconds: s.clip_seconds || 20,
+    clip_seconds: s.clip_seconds || 30,
     comment_max_words: s.comment_max_words || 25,
   };
 }

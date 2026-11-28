@@ -332,7 +332,7 @@ async function viewJudge(setId) {
     $('#work').innerHTML = `
     <div class="card">
       <h2>Clip ${it.n} of ${items.length}</h2>
-      <div class="stage"><div class="yt" id="yt"></div><div class="titlemask"></div>
+      <div class="stage"><div class="yt" id="yt"></div>
         <div class="cover" id="cover"><div class="bigtxt" id="coverBig">▶</div><div id="coverTxt">Press “Play clip” when you’re ready. You’ll hear it once.</div></div></div>
       <div class="clipbar"><button class="primary big" id="play" disabled>Loading player…</button><span class="countdown" id="cd"></span><span class="meta" id="status"></span></div>
     </div>
@@ -629,7 +629,7 @@ async function viewSet(setId) {
       ${closed ? `<a class="btn primary" href="#/results/${s.id}">Results</a><a class="btn secondary" href="#/present/${s.id}">Presenter view</a><a class="btn secondary" href="/api/sets/${s.id}/csv">Download CSV</a>` : ''}
     </div>
     <p id="smsg" class="msg"></p>
-    ${draft ? '<p class="meta">Publishing emails every invited judge. Each clip’s random 20 seconds is chosen when the video is added, and stays hidden from you too until the set closes.</p>' : ''}
+    ${draft ? '<p class="meta">Publishing emails every invited judge. Each clip’s random ${state.settings.clip_seconds} seconds is chosen when the video is added, and stays hidden from you too until the set closes.</p>' : ''}
   </div>
 
   <div class="card">
@@ -644,7 +644,7 @@ async function viewSet(setId) {
     <div class="actions"><button class="primary" id="addvids">Check and add videos</button></div>
     <p class="meta">Your browser plays each video silently for a moment to measure its length. Keep this page open until it finishes.</p>
     <div id="vmsg" class="msg"></div>` : ''}
-    ${draft && reusable.length ? `<details style="margin-top:12px"><summary class="meta">Reuse the clips from an earlier set (same 20 seconds, so benchmarks build up — kept separate per category)</summary>
+    ${draft && reusable.length ? `<details style="margin-top:12px"><summary class="meta">Reuse the clips from an earlier set (same moments of each song, so benchmarks build up — kept separate per category)</summary>
       <div class="row"><select id="reuse">${reusable.map(r => `<option value="${r.id}">${esc(r.name)} — ${esc(catLabel(r))} (${r.clip_count} clips)</option>`).join('')}</select>
       <button class="secondary" id="reusebtn" style="flex:0 0 auto">Copy clips</button></div></details>` : ''}
   </div>
