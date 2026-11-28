@@ -1,9 +1,19 @@
 // Sign-in by emailed one-time link. No passwords are stored.
-import { json, fail, readJson, randomToken, sha256, nowIso, addMinutes, isEmail, sendEmail, appName, appUrl } from './lib.js';
+// On cantavoci.com the session cookie is shared by every Cantavoci app (one login per person);
+// each app then checks the person's `apps` list to decide whether they may use it.
+import { json, fail, readJson, randomToken, sha256, nowIso, addMinutes, isEmail, sendEmail, appName, appUrl,
+  hasAppAccess, onSharedDomain, devModeOn } from './lib.js';
 
 const SESSION_DAYS = 30;
 const LINK_MINUTES = 15;
-const COOKIE = 'jt_session';
+const COOKIE = 'cantavoci_session';
+
+// Cookie attributes. Domain is added only on the shared Cantavoci domain, so test copies
+// (workers.dev, localhost) keep their own separate cookie.
+function cookieAttrs(env, request) {
+  const domain = onSharedDomain(env, request) ? `; Domain=${String(env.COOKIE_DOMAIN).replace(/^\./, '')}` : '';
+  return `Path=/; HttpOnly; Secure; SameSite=Lax${domain}`;
+}
 
 export async function currentPerson(request, env) {
   const cookie = request.headers.get('cookie') || '';
@@ -19,6 +29,7 @@ export async function currentPerson(request, env) {
 
 export function requireRole(person, ...roles) {
   if (!person) fail(401, 'Please sign in.');
+  if (!hasAppAccess(person)) fail(403, 'Your Cantavoci account doesn’t have access to Judge Training. Please contact the administrator.');
   if (roles.length && !roles.includes(person.role)) fail(403, 'You don’t have access to this.');
   return person;
 }
@@ -55,7 +66,7 @@ export async function requestLink(request, env) {
     text: `Click the link below to sign in to ${appName(env)}. It works once and expires in ${LINK_MINUTES} minutes.\n\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
   });
   // Test mode only: show the link on screen when email isn't set up.
-  if (env.DEV_MODE === 'true' && !sent.ok) return json({ ...generic, devLink: link });
+  if (devModeOn(env, request) && !sent.ok) return json({ ...generic, devLink: link });
   return json(generic);
 }
 
@@ -103,7 +114,7 @@ export async function verify(request, env) {
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(nowIso()),
   ]);
   return json({ ok: true }, 200, {
-    'set-cookie': `${COOKIE}=${session}; Path=/; HttpOnly; Secure; SameSite=Lax; Expires=${expires.toUTCString()}`,
+    'set-cookie': `${COOKIE}=${session}; ${cookieAttrs(env, request)}; Expires=${expires.toUTCString()}`,
   });
 }
 
@@ -112,5 +123,5 @@ export async function logout(request, env) {
   const cookie = request.headers.get('cookie') || '';
   const m = cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
   if (m) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(m[1])).run();
-  return json({ ok: true }, 200, { 'set-cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  return json({ ok: true }, 200, { 'set-cookie': `${COOKIE}=; ${cookieAttrs(env, request)}; Max-Age=0` });
 }

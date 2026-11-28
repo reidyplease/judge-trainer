@@ -1,17 +1,17 @@
 // People, settings, category wording, profile, feedback.
-import { json, fail, readJson, clean, isEmail, CATEGORIES, TIMEZONES, getSettings, nowIso } from './lib.js';
+import { json, fail, readJson, clean, isEmail, CATEGORIES, TIMEZONES, getSettings, nowIso, appList, appName } from './lib.js';
 import { requireRole } from './auth.js';
 
 const publicPerson = (p) => ({
   id: p.id, email: p.email, name: p.name, role: p.role, category: p.category,
   certified: !!p.certified, country: p.country, tz: p.tz, active: !!p.active,
-  agreed_conduct: !!p.agreed_conduct_at,
+  agreed_conduct: !!p.agreed_conduct_at, apps: appList(p),
 });
 
 // GET /api/me
 export async function me(person, env) {
   if (!person) return json({ person: null });
-  return json({ person: publicPerson(person), settings: await getSettings(env), timezones: TIMEZONES, categories: CATEGORIES, app_name: env.APP_NAME || 'Judge Trainer' });
+  return json({ person: publicPerson(person), settings: await getSettings(env), timezones: TIMEZONES, categories: CATEGORIES, app_name: appName(env) });
 }
 
 // POST /api/me { name, country, tz, agree_conduct }
@@ -54,7 +54,7 @@ export async function addPerson(request, person, env) {
   return json({ ok: true });
 }
 
-// POST /api/people/:id { name?, role?, category?, certified?, active? }
+// POST /api/people/:id { name?, role?, category?, certified?, active?, apps? }  (apps: admin only, e.g. ["judging"])
 export async function updatePerson(id, request, person, env) {
   requireRole(person, 'admin', 'leader');
   const target = await env.DB.prepare('SELECT * FROM people WHERE id = ?').bind(id).first();
@@ -72,10 +72,13 @@ export async function updatePerson(id, request, person, env) {
   const category = role === 'admin' ? (b.category ?? target.category) : (b.category ?? target.category);
   if (!['admin', 'leader', 'judge'].includes(role)) fail(400, 'Choose a role.');
   if (role !== 'admin' && !CATEGORIES.includes(category)) fail(400, 'Choose a category.');
-  await env.DB.prepare('UPDATE people SET name = ?, role = ?, category = ?, certified = ?, active = ? WHERE id = ?').bind(
+  const apps = Array.isArray(b.apps)
+    ? b.apps.map(a => String(a).trim().toLowerCase()).filter(a => /^[a-z0-9-]{1,30}$/.test(a)).join(',')
+    : target.apps;
+  await env.DB.prepare('UPDATE people SET name = ?, role = ?, category = ?, certified = ?, active = ?, apps = ? WHERE id = ?').bind(
     b.name != null ? clean(b.name, 100) : target.name, role, category || null,
     b.certified != null ? (b.certified ? 1 : 0) : target.certified,
-    b.active != null ? (b.active ? 1 : 0) : target.active, id).run();
+    b.active != null ? (b.active ? 1 : 0) : target.active, apps, id).run();
   if (b.active === false) await env.DB.prepare('DELETE FROM sessions WHERE person_id = ?').bind(id).run();
   return json({ ok: true });
 }

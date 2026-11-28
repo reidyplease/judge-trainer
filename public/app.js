@@ -1,4 +1,4 @@
-/* Judge Trainer — browser app. Plain JavaScript, no build step.
+/* Cantavoci Judge Training — browser app. Plain JavaScript, no build step.
    Screens are chosen by the part of the address after # (e.g. #/judge/12). */
 'use strict';
 
@@ -34,7 +34,7 @@ function extractId(s) {
 }
 
 // ---------------- state & routing ----------------
-const state = { person: null, settings: null, timezones: {}, categories: [], appName: 'Judge Trainer' };
+const state = { person: null, settings: null, timezones: {}, categories: [], appName: 'Cantavoci Judge Training' };
 let cleanup = null; // called when leaving a screen (stops players and timers)
 
 window.addEventListener('hashchange', render);

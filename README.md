@@ -1,4 +1,4 @@
-# Judge Trainer (working name)
+# Cantavoci Judge Training
 
 Practice judging for the Australasian Guild of Barbershop Judges. Category leaders build sets of YouTube performances; invited judges hear a random 20-second clip of each, once, and give a score out of 100, one thing done well and the most important thing to work on (25 words each). When a set closes, everyone sees the spread of scores; leaders see names and comments and can run a discussion with the presenter view.
 
@@ -32,10 +32,18 @@ Hosting: one Cloudflare Worker serves the screens and the API, stores data in a 
 
 ### 3. Set the app's details
 In `wrangler.toml` (Claude can do this):
-- `APP_URL` — the address, e.g. `https://judge.example.com`
+- `APP_URL` — `https://judges.cantavoci.com`
 - `ADMIN_EMAIL` — your email; it becomes administrator the first time you sign in
-- `EMAIL_FROM` — e.g. `Judge Trainer <noreply@judge.example.com>`
-- `DEV_MODE` — leave `"true"` while testing (sign-in links show on screen); set to `"false"` before inviting real judges.
+- `EMAIL_FROM` — `Cantavoci Judge Training <noreply@cantavoci.com>`
+- `COOKIE_DOMAIN` — `cantavoci.com`. One Cantavoci login works across all `*.cantavoci.com` apps.
+- `DEV_MODE` — only has an effect when running on your own computer (localhost). On a real address it is
+  ignored, so sign-in links are never shown on screen in production. Live testing needs email (step 4) set up.
+
+### Cantavoci single login
+Each person has an `apps` list (default `judging`). Admins can use every app. Someone signed in to Cantavoci
+without `judging` in their list is told they don't have access. When a second Cantavoci app is built,
+the sign-in code in `src/auth.js` moves into a shared Cantavoci accounts service; people are identified by
+email, so nobody re-registers.
 
 ### 4. Email (Resend)
 1. Sign up at resend.com (free tier: about 3,000 emails a month).

@@ -1,4 +1,4 @@
-# Cloudflare configuration for Judge Trainer.
+# Cloudflare configuration for Cantavoci Judge Training.
 name = "judge-trainer"
 main = "src/index.js"
 compatibility_date = "2025-10-01"
@@ -25,13 +25,16 @@ crons = ["0 * * * *"]
 enabled = true
 
 [vars]
-APP_NAME = "Judge Trainer"
-# The address people use, without a trailing slash, e.g. https://judge.example.com
-APP_URL = ""
+APP_NAME = "Cantavoci Judge Training"
+# The address people use, without a trailing slash.
+APP_URL = "https://judges.cantavoci.com"
 # The sender for emails. Must be on a domain verified in Resend.
-EMAIL_FROM = "Judge Trainer <noreply@example.com>"
+EMAIL_FROM = "Cantavoci Judge Training <noreply@cantavoci.com>"
 # This email becomes the first administrator the first time it signs in.
 ADMIN_EMAIL = ""
-# "true" shows sign-in links on screen when email isn't set up yet. Set to "false" before inviting anyone.
-DEV_MODE = "true"
+# Shared Cantavoci sign-in: on this domain and its subdomains, one login works across all Cantavoci apps.
+COOKIE_DOMAIN = "cantavoci.com"
+# "true" shows sign-in links on screen when email isn't set up. It only works on your own computer
+# (localhost); on any real address it is ignored, so it can't be left on by mistake.
+DEV_MODE = "false"
 # RESEND_API_KEY is a secret: add it in the Cloudflare dashboard (Settings → Variables and Secrets), never here.

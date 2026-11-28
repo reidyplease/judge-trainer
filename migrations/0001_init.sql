@@ -1,4 +1,4 @@
--- Judge Trainer — initial database schema
+-- Cantavoci Judge Training — initial database schema
 -- All times are stored as UTC ISO-8601 text. Dates people pick (due dates) are stored as YYYY-MM-DD.
 
 CREATE TABLE people (
@@ -12,6 +12,7 @@ CREATE TABLE people (
   tz          TEXT NOT NULL DEFAULT 'Australia/Brisbane',
   active      INTEGER NOT NULL DEFAULT 1,
   agreed_conduct_at TEXT,                           -- when they accepted the code of conduct
+  apps        TEXT NOT NULL DEFAULT 'judging',      -- Cantavoci apps this person may use (comma-separated); admins use all
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 
@@ -30,7 +31,7 @@ CREATE TABLE settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-INSERT INTO settings VALUES ('benchmark_min_scores','5'), ('judge_min_clips','10'), ('clip_seconds','20'), ('comment_max_words','25');
+INSERT INTO settings VALUES ('benchmark_min_scores','3'), ('judge_min_clips','10'), ('clip_seconds','20'), ('comment_max_words','25');
 
 CREATE TABLE sets (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

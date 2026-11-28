@@ -88,7 +88,7 @@ export async function getSettings(env) {
   const { results } = await env.DB.prepare('SELECT key, value FROM settings').all();
   const s = Object.fromEntries(results.map(r => [r.key, Number(r.value)]));
   return {
-    benchmark_min_scores: s.benchmark_min_scores || 5,
+    benchmark_min_scores: s.benchmark_min_scores || 3,
     judge_min_clips: s.judge_min_clips || 10,
     clip_seconds: s.clip_seconds || 20,
     comment_max_words: s.comment_max_words || 25,
@@ -116,5 +116,29 @@ function textToHtml(text) {
     esc(text).split('\n\n').map(p => `<p>${p.replace(/\n/g, '<br>').replace(/(https:\/\/\S+)/g, '<a href="$1">$1</a>')}</p>`).join('') +
     `</div>`;
 }
-export const appName = (env) => env.APP_NAME || 'Judge Trainer';
+export const appName = (env) => env.APP_NAME || 'Cantavoci Judge Training';
+
+// ---------- Cantavoci shared sign-in ----------
+// This app's key in a person's `apps` list. Admins can use every app.
+export const APP_KEY = 'judging';
+export const appList = (p) => String(p?.apps || '').split(',').map(s => s.trim()).filter(Boolean);
+export const hasAppAccess = (p) => p?.role === 'admin' || appList(p).includes(APP_KEY);
+
+// True when the request came in on the shared Cantavoci domain (cantavoci.com or a subdomain).
+// The sign-in cookie is then shared across all Cantavoci apps.
+export function onSharedDomain(env, request) {
+  const domain = String(env.COOKIE_DOMAIN || '').toLowerCase().replace(/^\./, '');
+  if (!domain || !request) return false;
+  const host = new URL(request.url).hostname.toLowerCase();
+  return host === domain || host.endsWith('.' + domain);
+}
+
+// Test mode (sign-in links shown on screen) only ever works on your own computer.
+// On any real address it is ignored, even if DEV_MODE is left as "true" by mistake,
+// because it would let anyone sign in as anyone.
+export function devModeOn(env, request) {
+  if (env.DEV_MODE !== 'true' || !request) return false;
+  const host = new URL(request.url).hostname;
+  return host === 'localhost' || host === '127.0.0.1';
+}
 export const appUrl = (env, request) => (env.APP_URL || (request ? new URL(request.url).origin : '')).replace(/\/$/, '');

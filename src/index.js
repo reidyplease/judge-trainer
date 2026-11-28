@@ -1,4 +1,4 @@
-// Judge Trainer — Cloudflare Worker entry point.
+// Cantavoci Judge Training — Cloudflare Worker entry point.
 // Static screens are served from /public; this file handles /api/* and /auth/* and the hourly job.
 import { json, HttpError } from './lib.js';
 import * as auth from './auth.js';
