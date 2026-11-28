@@ -78,3 +78,13 @@ Create a `.dev.vars` file with `ADMIN_EMAIL=you@example.com`, `DEV_MODE=true`, a
 - iPhones sometimes won't start a video from a button press; the judge is asked to tap the video once.
 - The YouTube video ID is visible to a technically minded judge during judging, so blind judging relies on good faith.
 - Video length is measured in the leader's browser when adding videos, so leaders should add videos on a computer and keep the page open until it finishes.
+
+## Panel sets (all categories)
+A set can be for one category or **All categories (panel)**. In a panel set, judges from every category hear the
+same 20-second clips and score through their own category's lens (they see their own category's comment prompts).
+Any category leader can manage a panel set. Each score records the category it was judged in, and benchmarks are
+worked out per clip **per category**, so Singing, Music and Performance scores are never mixed.
+
+To test locally: `npx wrangler d1 migrations apply DB --local`, then
+`npx wrangler dev --local --var DEV_MODE:true --var SKIP_VIDEO_CHECK:true --var APP_URL:http://localhost:8787 --var COOKIE_DOMAIN:`
+and in another terminal `node tests/panel-sets.test.mjs`.

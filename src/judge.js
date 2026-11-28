@@ -39,9 +39,13 @@ export async function judgeView(setId, person, env) {
   ).bind(person.id, person.id, setId).all();
   const items = seededShuffle(clips.sort((a, b) => a.set_clip_id - b.set_clip_id), `${setId}:${person.id}`)
     .map((c, i) => ({ n: i + 1, ...c, played: !!c.played, done: !!c.done, available: !!c.available }));
-  const prompts = await env.DB.prepare('SELECT * FROM category_prompts WHERE category = ?').bind(set.category).first();
+  // Prompts follow the judge's own category (in a panel set, each category sees its own wording).
+  const promptCategory = set.panel ? person.category : set.category;
+  const prompts = (promptCategory && await env.DB.prepare('SELECT * FROM category_prompts WHERE category = ?').bind(promptCategory).first())
+    || { did_well_prompt: 'What they did well', work_on_prompt: 'The most important thing to work on' };
   return json({
-    set: { id: set.id, name: set.name, category: set.category, due_date: set.due_date, status: set.status },
+    set: { id: set.id, name: set.name, category: set.category, panel: !!set.panel, due_date: set.due_date, status: set.status },
+    your_category: person.category,
     past_due: set.status === 'open' && pastDueFor(set.due_date, person.tz),
     reminders_off: !!inv.reminders_off,
     items, prompts, max_words: settings.comment_max_words,
@@ -71,8 +75,8 @@ export async function saveScore(setId, request, person, env) {
   if (existing) fail(409, 'You’ve already scored this clip. Scores can’t be changed once saved.');
 
   if (body.skip) {
-    await env.DB.prepare('INSERT INTO scores (set_clip_id, person_id, skipped, skip_reason) VALUES (?, ?, 1, ?)')
-      .bind(sc.id, person.id, clean(body.reason, 200)).run();
+    await env.DB.prepare('INSERT INTO scores (set_clip_id, person_id, skipped, skip_reason, category) VALUES (?, ?, 1, ?, ?)')
+      .bind(sc.id, person.id, clean(body.reason, 200), person.category || null).run();
   } else {
     const played = await env.DB.prepare('SELECT 1 FROM plays WHERE set_clip_id = ? AND person_id = ?').bind(sc.id, person.id).first();
     if (!played) fail(400, 'Listen to the clip before scoring it.');
@@ -82,8 +86,9 @@ export async function saveScore(setId, request, person, env) {
     if (!didWell || !workOn) fail(400, 'Both comments are required.');
     const max = settings.comment_max_words;
     if (wordCount(didWell) > max || wordCount(workOn) > max) fail(400, `Keep each comment to ${max} words or fewer.`);
-    await env.DB.prepare('INSERT INTO scores (set_clip_id, person_id, score, did_well, work_on) VALUES (?, ?, ?, ?, ?)')
-      .bind(sc.id, person.id, score, didWell, workOn).run();
+    // The score records the category it was judged in, for per-category benchmarks.
+    await env.DB.prepare('INSERT INTO scores (set_clip_id, person_id, score, did_well, work_on, category) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(sc.id, person.id, score, didWell, workOn, person.category || null).run();
   }
   // Mark the invitation finished once every clip has a score or a skip.
   const left = await env.DB.prepare(

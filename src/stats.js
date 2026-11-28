@@ -8,11 +8,13 @@ export function median(values) {
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
 
-// Benchmark for one clip: the median of certified judges' scores, leaving out `excludePersonId`
-// (a judge is never compared with a benchmark that includes their own score).
-export function benchmark(clipScores, minScores, excludePersonId = null) {
+// Benchmark for one clip in one category: the median of certified judges' scores given in that
+// category, leaving out `excludePersonId` (a judge is never compared with a benchmark that includes
+// their own score). Scores from different categories on the same clip are never mixed.
+export function benchmark(clipScores, minScores, excludePersonId = null, category = null) {
+  if (!category) return { value: null, count: 0 };
   const certified = clipScores
-    .filter(s => s.certified && s.score != null && s.person_id !== excludePersonId)
+    .filter(s => s.certified && s.score != null && s.person_id !== excludePersonId && s.category === category)
     .map(s => s.score);
   if (certified.length < minScores) return { value: null, count: certified.length };
   return { value: median(certified), count: certified.length };
@@ -26,7 +28,7 @@ export async function scoresByClip(env, clipIds) {
   for (let i = 0; i < clipIds.length; i += 80) {
     const chunk = clipIds.slice(i, i + 80);
     const { results } = await env.DB.prepare(
-      `SELECT sc.clip_id, s.person_id, s.score, p.certified
+      `SELECT sc.clip_id, s.person_id, s.score, s.category, p.certified
        FROM scores s
        JOIN set_clips sc ON sc.id = s.set_clip_id
        JOIN sets st ON st.id = sc.set_id
@@ -41,7 +43,7 @@ export async function scoresByClip(env, clipIds) {
 // Long-term measures for one judge, from closed sets only.
 export async function judgeMeasures(env, personId, settings) {
   const { results: mine } = await env.DB.prepare(
-    `SELECT sc.clip_id, s.score, st.closed_at
+    `SELECT sc.clip_id, s.score, s.category, st.closed_at
      FROM scores s JOIN set_clips sc ON sc.id = s.set_clip_id JOIN sets st ON st.id = sc.set_id
      WHERE s.person_id = ? AND s.skipped = 0 AND st.status = 'closed'
      ORDER BY st.closed_at`
@@ -49,7 +51,7 @@ export async function judgeMeasures(env, personId, settings) {
   const byClip = await scoresByClip(env, [...new Set(mine.map(r => r.clip_id))]);
   const gaps = [];
   for (const r of mine) {
-    const b = benchmark(byClip.get(r.clip_id) || [], settings.benchmark_min_scores, personId);
+    const b = benchmark(byClip.get(r.clip_id) || [], settings.benchmark_min_scores, personId, r.category);
     if (b.value != null) gaps.push(r.score - b.value);
   }
   const n = gaps.length;

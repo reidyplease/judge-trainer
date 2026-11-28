@@ -12,8 +12,10 @@ export async function loadSet(env, id) {
   if (!set) fail(404, 'Set not found.');
   return set;
 }
+// Panel (all-categories) sets can be managed by any category leader, so leaders can run joint sessions.
 export const canManage = (person, set) =>
-  person.role === 'admin' || (person.role === 'leader' && person.category === set.category);
+  person.role === 'admin' || (person.role === 'leader' && (!!set.panel || person.category === set.category));
+export const categoryLabel = (set) => set.panel ? 'All categories' : set.category;
 function requireManage(person, set) {
   requireRole(person);
   if (!canManage(person, set)) fail(403, 'Only this category’s leader can do that.');
@@ -27,7 +29,7 @@ export async function invitationFor(env, setId, personId) {
 export async function listSets(person, env) {
   requireRole(person);
   const { results: invited } = await env.DB.prepare(
-    `SELECT st.id, st.name, st.category, st.due_date, st.status, i.finished_at, i.reminders_off,
+    `SELECT st.id, st.name, st.category, st.panel, st.due_date, st.status, i.finished_at, i.reminders_off,
        (SELECT COUNT(*) FROM set_clips sc WHERE sc.set_id = st.id) AS clip_count,
        (SELECT COUNT(*) FROM scores s JOIN set_clips sc ON sc.id = s.set_clip_id WHERE sc.set_id = st.id AND s.person_id = i.person_id) AS done_count
      FROM invitations i JOIN sets st ON st.id = i.set_id
@@ -38,7 +40,7 @@ export async function listSets(person, env) {
 
   let managed = [];
   if (person.role !== 'judge') {
-    const where = person.role === 'admin' ? '' : 'WHERE st.category = ?';
+    const where = person.role === 'admin' ? '' : 'WHERE (st.category = ? OR st.panel = 1)';
     const stmt = env.DB.prepare(
       `SELECT st.*, p.name AS leader_name,
          (SELECT COUNT(*) FROM set_clips sc WHERE sc.set_id = st.id) AS clip_count,
@@ -52,17 +54,19 @@ export async function listSets(person, env) {
   return json({ invited, managed });
 }
 
-// POST /api/sets  { name, category?, due_date }
+// POST /api/sets  { name, category?, due_date }  — category "All" makes a panel set
 export async function createSet(request, person, env) {
   requireRole(person, 'admin', 'leader');
   const body = await readJson(request);
   const name = clean(body.name, 120);
-  const category = person.role === 'admin' ? body.category : person.category;
+  const panel = body.category === 'All';
+  // A panel set keeps a valid placeholder category (see migrations/0002_panel_sets.sql).
+  const category = panel ? (person.category || CATEGORIES[0]) : (person.role === 'admin' ? body.category : person.category);
   if (!name) fail(400, 'Give the set a name.');
   if (!CATEGORIES.includes(category)) fail(400, 'Choose a category.');
   if (!isDate(body.due_date)) fail(400, 'Choose a due date.');
-  const r = await env.DB.prepare('INSERT INTO sets (name, category, leader_id, due_date) VALUES (?, ?, ?, ?)')
-    .bind(name, category, person.id, body.due_date).run();
+  const r = await env.DB.prepare('INSERT INTO sets (name, category, panel, leader_id, due_date) VALUES (?, ?, ?, ?, ?)')
+    .bind(name, category, panel ? 1 : 0, person.id, body.due_date).run();
   return json({ id: r.meta.last_row_id });
 }
 
@@ -78,7 +82,7 @@ export async function getSet(id, person, env) {
   ).bind(id).all();
   if (!closed) for (const c of clips) { delete c.start_s; } // leaders judge blind too
   const { results: invitations } = await env.DB.prepare(
-    `SELECT p.id AS person_id, p.name, p.email, p.certified, p.role, i.finished_at, i.emailed_at,
+    `SELECT p.id AS person_id, p.name, p.email, p.certified, p.role, p.category, i.finished_at, i.emailed_at,
        (SELECT COUNT(*) FROM scores s JOIN set_clips sc ON sc.id = s.set_clip_id WHERE sc.set_id = i.set_id AND s.person_id = p.id) AS done_count
      FROM invitations i JOIN people p ON p.id = i.person_id WHERE i.set_id = ? ORDER BY p.name, p.email`
   ).bind(id).all();
@@ -173,7 +177,9 @@ export async function reuseClips(id, request, person, env) {
   if (set.status !== 'draft') fail(400, 'Clips can only be copied into a draft set.');
   const { from_set_id } = await readJson(request);
   const from = await loadSet(env, from_set_id);
-  if (!canManage(person, from) || from.category !== set.category) fail(403, 'You can only reuse sets from your own category.');
+  // Benchmarks are per category, so clips can be shared between category sets and panel sets
+  // without mixing scores. Leaders can copy from any set they manage.
+  if (!canManage(person, from)) fail(403, 'You can only reuse sets you manage.');
   let pos = (await env.DB.prepare('SELECT COALESCE(MAX(position), 0) AS p FROM set_clips WHERE set_id = ?').bind(id).first()).p;
   const { results } = await env.DB.prepare('SELECT clip_id FROM set_clips WHERE set_id = ? ORDER BY position').bind(from_set_id).all();
   let n = 0;
@@ -195,7 +201,8 @@ export async function removeClip(id, setClipId, person, env) {
 }
 
 // ---------- invitations ----------
-// POST /api/sets/:id/invite { people: [{ email, name, certified }] }
+// POST /api/sets/:id/invite { people: [{ email, name, certified, category? }] }
+// In a panel set, judges from any category can be invited; a new person needs their category.
 export async function invite(id, request, person, env) {
   const set = await loadSet(env, id);
   requireManage(person, set);
@@ -208,10 +215,12 @@ export async function invite(id, request, person, env) {
     if (!isEmail(email)) { problems.push({ email, reason: 'Not a valid email address.' }); continue; }
     let row = await env.DB.prepare('SELECT * FROM people WHERE email = ?').bind(email).first();
     if (!row) {
+      const category = set.panel ? p.category : set.category;
+      if (!CATEGORIES.includes(category)) { problems.push({ email, reason: 'New judge — say which category (Singing, Music or Performance).' }); continue; }
       const r = await env.DB.prepare(`INSERT INTO people (email, name, role, category, certified) VALUES (?, ?, 'judge', ?, ?)`)
-        .bind(email, clean(p.name, 100), set.category, p.certified ? 1 : 0).run();
-      row = { id: r.meta.last_row_id, email, role: 'judge', category: set.category, active: 1 };
-    } else if (row.role !== 'admin' && row.category && row.category !== set.category) {
+        .bind(email, clean(p.name, 100), category, p.certified ? 1 : 0).run();
+      row = { id: r.meta.last_row_id, email, role: 'judge', category, active: 1 };
+    } else if (!set.panel && row.role !== 'admin' && row.category && row.category !== set.category) {
       problems.push({ email, reason: `Already a ${row.category} judge — each judge belongs to one category.` }); continue;
     } else if (!row.active) {
       problems.push({ email, reason: 'This person has been removed. An admin can restore them.' }); continue;
@@ -247,7 +256,7 @@ async function sendInvites(env, set, request) {
     await sendEmail(env, {
       to: r.email,
       subject: `You're invited to judge: ${set.name}`,
-      text: `Hi${r.name ? ' ' + r.name : ''},\n\nYou've been invited to judge "${set.name}" in the ${set.category} category on ${appName(env)}: ${count} clips of ${await clipSeconds(env)} seconds, each heard once.\n\nPlease finish by ${prettyDate(set.due_date)} (11:59 pm your time).\n\nSign in with this email address here:\n${url}/?email=${encodeURIComponent(r.email)}\n\nYou'll get a one-time sign-in link by email — no password needed.`,
+      text: `Hi${r.name ? ' ' + r.name : ''},\n\nYou've been invited to judge "${set.name}" (${set.panel ? 'all categories — score it through your own category' : set.category + ' category'}) on ${appName(env)}: ${count} clips of ${await clipSeconds(env)} seconds, each heard once.\n\nPlease finish by ${prettyDate(set.due_date)} (11:59 pm your time).\n\nSign in with this email address here:\n${url}/?email=${encodeURIComponent(r.email)}\n\nYou'll get a one-time sign-in link by email — no password needed.`,
     });
     await env.DB.prepare('UPDATE invitations SET emailed_at = ? WHERE id = ?').bind(nowIso(), r.id).run();
   }
@@ -352,38 +361,60 @@ export async function results(id, person, env) {
      WHERE sc.set_id = ? ORDER BY sc.position`
   ).bind(id).all();
   const { results: rows } = await env.DB.prepare(
-    `SELECT s.set_clip_id, s.person_id, s.score, s.did_well, s.work_on, s.skipped, s.skip_reason,
+    `SELECT s.set_clip_id, s.person_id, s.score, s.did_well, s.work_on, s.skipped, s.skip_reason, s.category,
             p.name, p.email, p.certified, p.role
      FROM scores s JOIN set_clips sc ON sc.id = s.set_clip_id JOIN people p ON p.id = s.person_id
      WHERE sc.set_id = ?`
   ).bind(id).all();
   const allTime = await scoresByClip(env, clips.map(c => c.clip_id));
+  const summary = (scores) => ({
+    count: scores.length,
+    min: scores.length ? Math.min(...scores) : null,
+    max: scores.length ? Math.max(...scores) : null,
+    median: scores.length ? median(scores) : null,
+  });
+  // Category blocks for panel sets: each category's scores and benchmark, kept apart.
+  // Scores with no category (e.g. an administrator testing) are grouped as "Other".
+  const blockOrder = [...CATEGORIES, null];
+  const blocksFor = (clipId, here, excludeId) => blockOrder
+    .map(cat => {
+      const inCat = here.filter(r => (r.category || null) === cat);
+      const bm = benchmark(allTime.get(clipId) || [], settings.benchmark_min_scores, excludeId, cat);
+      return { category: cat || 'Other', ...summary(inCat.filter(r => !r.skipped).map(r => r.score)), benchmark: bm.value, benchmark_count: bm.count, _rows: inCat };
+    })
+    .filter(b => b._rows.length || b.benchmark != null);
 
+  const myCategory = person.category || null;
   const out = clips.map(c => {
     const here = rows.filter(r => r.set_clip_id === c.set_clip_id);
     const scored = here.filter(r => !r.skipped).map(r => r.score);
-    const bm = benchmark(allTime.get(c.clip_id) || [], settings.benchmark_min_scores, manager ? null : person.id);
+    // Single-category set: the set's category. Panel set: the viewer's category (managers see every block).
+    const headlineCat = set.panel ? (manager ? null : myCategory) : set.category;
+    const bm = benchmark(allTime.get(c.clip_id) || [], settings.benchmark_min_scores, manager ? null : person.id, headlineCat);
     const base = {
       position: c.position, video_id: c.video_id, title: c.title, start_s: c.start_s, len_s: c.len_s,
-      count: scored.length,
-      min: scored.length ? Math.min(...scored) : null,
-      max: scored.length ? Math.max(...scored) : null,
-      median: scored.length ? median(scored) : null,
+      ...summary(scored),
       benchmark: bm.value, benchmark_count: bm.count,
     };
+    const blocks = set.panel ? blocksFor(c.clip_id, here, manager ? null : person.id) : null;
     if (manager) {
+      const scoreRow = (r) => ({
+        person_id: r.person_id, name: r.name || r.email, certified: !!r.certified, leader: r.person_id === set.leader_id,
+        category: r.category || 'Other',
+        score: r.score, did_well: r.did_well, work_on: r.work_on, skipped: !!r.skipped, skip_reason: r.skip_reason,
+      });
       return {
         ...base, note: c.note,
-        scores: here.map(r => ({
-          person_id: r.person_id, name: r.name || r.email, certified: !!r.certified, leader: r.person_id === set.leader_id,
-          score: r.score, did_well: r.did_well, work_on: r.work_on, skipped: !!r.skipped, skip_reason: r.skip_reason,
-        })),
+        scores: here.map(scoreRow),
+        by_category: blocks ? blocks.map(({ _rows, ...b }) => b) : null,
       };
     }
     const mine = here.find(r => r.person_id === person.id);
+    const dot = (r) => ({ score: r.score, certified: !!r.certified, mine: r.person_id === person.id, category: r.category || 'Other' });
     return {
       ...base,
-      dots: here.filter(r => !r.skipped).map(r => ({ score: r.score, certified: !!r.certified, mine: r.person_id === person.id })),
+      dots: here.filter(r => !r.skipped).map(dot),
+      by_category: blocks ? blocks.map(({ _rows, ...b }) => b) : null,
       mine: mine ? { score: mine.score, did_well: mine.did_well, work_on: mine.work_on, skipped: !!mine.skipped } : null,
     };
   });
@@ -398,18 +429,19 @@ export async function results(id, person, env) {
       for (const c of clips) {
         const s = rows.find(r => r.person_id === pid && r.set_clip_id === c.set_clip_id && !r.skipped);
         if (!s) continue;
-        const bm = benchmark(allTime.get(c.clip_id) || [], settings.benchmark_min_scores, pid);
+        const bm = benchmark(allTime.get(c.clip_id) || [], settings.benchmark_min_scores, pid, s.category);
         if (bm.value != null) gaps.push(s.score - bm.value);
       }
       judges.push({
         person_id: pid, name: r0.name || r0.email, certified: !!r0.certified, leader: pid === set.leader_id,
+        category: r0.category || 'Other',
         set_lean: gaps.length ? round1(gaps.reduce((a, g) => a + g, 0) / gaps.length) : null,
         set_benchmarked: gaps.length,
         long_term: await judgeMeasures(env, pid, settings),
       });
     }
   }
-  return json({ set, manager, settings, clips: out, judges, measures: manager ? null : await judgeMeasures(env, person.id, settings) });
+  return json({ set: { ...set, panel: !!set.panel }, manager, settings, your_category: myCategory, clips: out, judges, measures: manager ? null : await judgeMeasures(env, person.id, settings) });
 }
 
 // GET /api/sets/:id/csv
@@ -418,17 +450,17 @@ export async function csv(id, person, env) {
   requireManage(person, set);
   if (set.status !== 'closed') fail(400, 'The CSV is available once the set closes.');
   const { results: rows } = await env.DB.prepare(
-    `SELECT sc.position, v.title, c.video_id, c.start_s, c.len_s, c.note, p.name, p.email, p.certified,
+    `SELECT sc.position, v.title, c.video_id, c.start_s, c.len_s, c.note, p.name, p.email, p.certified, s.category,
             s.score, s.did_well, s.work_on, s.skipped, s.skip_reason, s.submitted_at
      FROM set_clips sc JOIN clips c ON c.id = sc.clip_id JOIN videos v ON v.id = c.video_id
      LEFT JOIN scores s ON s.set_clip_id = sc.id LEFT JOIN people p ON p.id = s.person_id
      WHERE sc.set_id = ? ORDER BY sc.position, p.name`
   ).bind(id).all();
   const q = (v) => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = ['Clip', 'Song', 'YouTube link', 'Clip start (s)', 'Clip length (s)', 'Leader note', 'Judge', 'Email', 'Certified', 'Score', 'Did well', 'Work on', 'Skipped', 'Skip reason', 'Submitted (UTC)'];
+  const head = ['Clip', 'Song', 'YouTube link', 'Clip start (s)', 'Clip length (s)', 'Leader note', 'Judge', 'Email', 'Category', 'Certified', 'Score', 'Did well', 'Work on', 'Skipped', 'Skip reason', 'Submitted (UTC)'];
   const lines = [head, ...rows.map(r => [
     r.position, r.title, `https://www.youtube.com/watch?v=${r.video_id}&t=${r.start_s}s`, r.start_s, r.len_s, r.note,
-    r.name, r.email, r.certified ? 'yes' : (r.email ? 'no' : ''), r.score, r.did_well, r.work_on, r.skipped ? 'yes' : '', r.skip_reason, r.submitted_at,
+    r.name, r.email, r.category || (r.email ? 'Other' : ''), r.certified ? 'yes' : (r.email ? 'no' : ''), r.score, r.did_well, r.work_on, r.skipped ? 'yes' : '', r.skip_reason, r.submitted_at,
   ])].map(l => l.map(q).join(','));
   const filename = `${set.name.replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'set'}.csv`;
   return new Response('﻿' + lines.join('\r\n'), {

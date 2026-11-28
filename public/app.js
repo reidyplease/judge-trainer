@@ -151,6 +151,7 @@ async function viewProfile(firstTime) {
     } catch (err) { showMsg($('#msg'), err.message); }
   };
 }
+const catLabel = (s) => s.panel ? 'All categories' : s.category;
 const roleLabel = (p) => p.role === 'admin' ? 'Administrator' : p.role === 'leader' ? `${p.category} category leader` : `${p.category} ${p.certified ? 'judge (certified)' : 'candidate judge'}`;
 
 // ---------------- home ----------------
@@ -165,7 +166,7 @@ async function viewHome() {
     else if (s.past_due) action = `<span class="badge">Past due</span>`;
     else action = `<a class="btn primary small" href="#/judge/${s.id}">${s.done_count ? 'Continue' : 'Start'} judging</a>`;
     return `<div class="item"><div class="grow"><b>${esc(s.name)}</b> <span class="badge ${s.status}">${s.status}</span>
-      <div class="meta">${esc(s.category)} · ${s.done_count} of ${s.clip_count} clips · due ${prettyDate(s.due_date)}</div>
+      <div class="meta">${esc(catLabel(s))} · ${s.done_count} of ${s.clip_count} clips · due ${prettyDate(s.due_date)}</div>
       <div class="bar" style="margin-top:6px"><div style="width:${pct}%"></div></div></div>${action}</div>`;
   }).join('') : '<p class="meta">No sets yet. You’ll get an email when your category leader invites you.</p>';
 
@@ -174,15 +175,16 @@ async function viewHome() {
     <h2>Sets you manage</h2>
     <div class="list">${d.managed.length ? d.managed.map(s => `
       <div class="item"><div class="grow"><a href="#/set/${s.id}"><b>${esc(s.name)}</b></a> <span class="badge ${s.status}">${s.status}</span>
-        <div class="meta">${esc(s.category)} · ${s.clip_count} clips · ${s.finished_count}/${s.invited_count} judges finished · due ${prettyDate(s.due_date)}${p.role === 'admin' ? ' · ' + esc(s.leader_name) : ''}</div></div>
+        <div class="meta">${esc(catLabel(s))} · ${s.clip_count} clips · ${s.finished_count}/${s.invited_count} judges finished · due ${prettyDate(s.due_date)}${p.role === 'admin' ? ' · ' + esc(s.leader_name) : ''}</div></div>
         <a class="btn secondary small" href="#/set/${s.id}">Open</a></div>`).join('') : '<p class="meta">No sets yet.</p>'}</div>
     <details style="margin-top:12px"><summary><b>New set</b></summary>
       <form id="newset">
         <div class="row">
           <div><label for="ns-name">Name</label><input id="ns-name" type="text" placeholder="e.g. ${esc(p.category || 'Singing')} practice — December" required></div>
           <div><label for="ns-due">Due date</label><input id="ns-due" type="date" min="${todayLocal()}" required></div>
-          ${p.role === 'admin' ? `<div><label for="ns-cat">Category</label><select id="ns-cat">${state.categories.map(c => `<option>${c}</option>`).join('')}</select></div>` : ''}
+          <div><label for="ns-cat">Category</label><select id="ns-cat">${(p.role === 'admin' ? state.categories : [p.category]).map(c => `<option value="${c}">${c}</option>`).join('')}<option value="All">All categories (panel)</option></select></div>
         </div>
+        <p class="meta">A panel set is judged by all three categories at once: everyone hears the same 20-second clips and scores through their own category. Any category leader can manage it.</p>
         <div class="actions"><button class="primary">Create set</button></div><p id="ns-msg" class="msg"></p>
       </form></details>
   </div>`;
@@ -196,7 +198,7 @@ async function viewHome() {
   if (f) f.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const r = await api('POST', '/api/sets', { name: $('#ns-name').value, due_date: $('#ns-due').value, category: $('#ns-cat') ? $('#ns-cat').value : undefined });
+      const r = await api('POST', '/api/sets', { name: $('#ns-name').value, due_date: $('#ns-due').value, category: $('#ns-cat').value });
       location.hash = `#/set/${r.id}`;
     } catch (err) { showMsg($('#ns-msg'), err.message); }
   };
@@ -275,7 +277,7 @@ async function viewJudge(setId) {
   app().innerHTML = `
   <div class="card">
     <div class="row" style="align-items:center"><div><h1 style="margin:0">${esc(d.set.name)}</h1>
-      <div class="meta">${esc(d.set.category)} · due ${prettyDate(d.set.due_date)}, 11:59 pm your time</div></div></div>
+      <div class="meta">${d.set.panel ? `All categories — you’re scoring as ${esc(d.your_category || 'administrator')}` : esc(d.set.category)} · due ${prettyDate(d.set.due_date)}, 11:59 pm your time</div></div></div>
     <div class="actions" style="justify-content:space-between"><span id="prog" class="meta"></span>
       <label class="check" style="margin:0"><input type="checkbox" id="remoff" ${d.reminders_off ? 'checked' : ''}> No reminder emails for this set</label></div>
     <div class="bar"><div id="progbar"></div></div>
@@ -444,14 +446,23 @@ const ytLink = (c) => `https://www.youtube.com/watch?v=${c.video_id}&t=${c.start
 async function viewResults(setId) {
   const d = await api('GET', `/api/sets/${setId}/results`);
   if (d.manager) return renderLeaderResults(d, setId);
+  const bmTxt = (b) => b.benchmark != null ? ` · benchmark ${b.benchmark}` : b.benchmark_count ? ` · benchmark needs ${d.settings.benchmark_min_scores} certified scores (${b.benchmark_count} so far)` : '';
+  // Panel sets: one spread per category, the judge's own category first.
+  const blocks = (c) => {
+    const mine = d.your_category || 'Other';
+    const order = c.by_category.slice().sort((a, b) => (b.category === mine) - (a.category === mine));
+    return order.map(b => `<h3 style="margin-top:12px">${esc(b.category)}${b.category === mine ? ' <span class="badge">your category</span>' : ''}</h3>
+      <div class="meta">${b.count} scores${b.count ? ` · middle ${b.median}` : ''}${bmTxt(b)}</div>
+      ${spreadSvg(c.dots.filter(x => x.category === b.category), b)}`).join('');
+  };
   app().innerHTML = `
-  <div class="card"><h1>${esc(d.set.name)} — results</h1><p class="meta">${esc(d.set.category)} · closed. Other judges are anonymous. The benchmark leaves your own score out.</p></div>
+  <div class="card"><h1>${esc(d.set.name)} — results</h1><p class="meta">${esc(catLabel(d.set))} · closed. Other judges are anonymous. The benchmark leaves your own score out${d.set.panel ? ' and only compares you with your own category' : ''}.</p></div>
   ${measuresCard(d.measures)}
   ${d.clips.map(c => `
   <div class="card">
     <h3>${c.position}. ${esc(c.title)}</h3>
-    <div class="meta">Clip ${fmtTime(c.start_s)}–${fmtTime(c.start_s + c.len_s)} · <a href="${ytLink(c)}" target="_blank" rel="noopener">watch on YouTube</a> · ${c.count} scores${c.benchmark != null ? ` · benchmark ${c.benchmark}` : c.benchmark_count ? ` · benchmark needs ${d.settings.benchmark_min_scores} certified scores (${c.benchmark_count} so far)` : ''}</div>
-    ${spreadSvg(c.dots, c)}
+    <div class="meta">Clip ${fmtTime(c.start_s)}–${fmtTime(c.start_s + c.len_s)} · <a href="${ytLink(c)}" target="_blank" rel="noopener">watch on YouTube</a> · ${c.count} scores${bmTxt(c)}</div>
+    ${c.by_category ? blocks(c) : spreadSvg(c.dots, c)}
     ${c.mine ? (c.mine.skipped ? '<p class="meta">You skipped this clip.</p>' : `<p><b>Your score: ${c.mine.score}</b>${c.benchmark != null ? ` (${c.mine.score - c.benchmark > 0 ? '+' : ''}${Math.round((c.mine.score - c.benchmark) * 10) / 10} from benchmark)` : ''}</p>
       <p class="meta"><b>Did well:</b> ${esc(c.mine.did_well)}<br><b>Work on:</b> ${esc(c.mine.work_on)}</p>`) : '<p class="meta">You didn’t score this clip.</p>'}
   </div>`).join('')}`;
@@ -462,7 +473,7 @@ function renderLeaderResults(d, setId) {
   app().innerHTML = `
   <div class="card">
     <h1>${esc(d.set.name)} — results</h1>
-    <p class="meta">${esc(d.set.category)} · closed · names and comments are visible to category leaders only.</p>
+    <p class="meta">${esc(catLabel(d.set))} · closed · names and comments are visible to category leaders only.</p>
     <div class="actions">
       <a class="btn primary" href="#/present/${setId}">Presenter view</a>
       <a class="btn secondary" href="/api/sets/${setId}/csv">Download CSV</a>
@@ -470,20 +481,23 @@ function renderLeaderResults(d, setId) {
     </div>
   </div>
   <div class="card"><h2>Judges</h2><div class="tablewrap"><table>
-    <tr><th>Judge</th><th>Lean in this set</th><th>Long-term gap</th><th>Long-term lean</th></tr>
-    ${d.judges.map(j => `<tr><td>${esc(j.name)} ${j.certified ? '<span class="badge cert">certified</span>' : '<span class="badge">candidate</span>'} ${j.leader ? '<span class="badge">leader</span>' : ''}</td>
+    <tr><th>Judge</th>${d.set.panel ? '<th>Category</th>' : ''}<th>Lean in this set</th><th>Long-term gap</th><th>Long-term lean</th></tr>
+    ${d.judges.slice().sort((a, b) => a.category.localeCompare(b.category)).map(j => `<tr><td>${esc(j.name)} ${j.certified ? '<span class="badge cert">certified</span>' : '<span class="badge">candidate</span>'} ${j.leader ? '<span class="badge">leader</span>' : ''}</td>${d.set.panel ? `<td>${esc(j.category)}</td>` : ''}
       <td>${j.set_benchmarked ? leanTxt(j.set_lean) + ` <span class="meta">(${j.set_benchmarked} clips)</span>` : '<span class="meta">no benchmarks yet</span>'}</td>
       <td>${j.long_term.ready ? j.long_term.averageGap : `<span class="meta">${j.long_term.benchmarkedClips}/${j.long_term.needed} clips</span>`}</td>
       <td>${j.long_term.ready ? leanTxt(j.long_term.lean) : '–'}</td></tr>`).join('')}
-  </table></div><p class="meta">Lean = average of (judge's score − benchmark). Positive means they score higher than the certified median.</p></div>
+  </table></div><p class="meta">Lean = average of (judge's score − benchmark). Positive means they score higher than the certified median${d.set.panel ? ' of their own category' : ''}.</p></div>
   ${d.clips.map(c => `
   <div class="card">
     <h3>${c.position}. ${esc(c.title)}</h3>
     <div class="meta">Clip ${fmtTime(c.start_s)}–${fmtTime(c.start_s + c.len_s)} · <a href="${ytLink(c)}" target="_blank" rel="noopener">watch on YouTube</a>${c.note ? ' · ' + esc(c.note) : ''}
       · ${c.count} scores · range ${c.min ?? '–'}–${c.max ?? '–'} · middle ${c.median ?? '–'}${c.benchmark != null ? ` · benchmark ${c.benchmark}` : ''}</div>
-    ${spreadSvg(c.scores.filter(s => !s.skipped).map(s => ({ score: s.score, certified: s.certified })), c)}
-    <div class="tablewrap"><table><tr><th>Judge</th><th>Score</th><th>Did well</th><th>Work on</th></tr>
-      ${c.scores.sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).map(s => `<tr><td>${esc(s.name)}${s.certified ? ' <span class="badge cert">C</span>' : ''}</td>
+    ${c.by_category ? c.by_category.map(b => `<h3 style="margin-top:12px">${esc(b.category)}</h3>
+      <div class="meta">${b.count} scores · range ${b.min ?? '–'}–${b.max ?? '–'} · middle ${b.median ?? '–'}${b.benchmark != null ? ` · benchmark ${b.benchmark}` : ''}</div>
+      ${spreadSvg(c.scores.filter(s => !s.skipped && s.category === b.category).map(s => ({ score: s.score, certified: s.certified })), b)}`).join('')
+      : spreadSvg(c.scores.filter(s => !s.skipped).map(s => ({ score: s.score, certified: s.certified })), c)}
+    <div class="tablewrap"><table><tr><th>Judge</th>${d.set.panel ? '<th>Category</th>' : ''}<th>Score</th><th>Did well</th><th>Work on</th></tr>
+      ${c.scores.sort((a, b) => (d.set.panel ? a.category.localeCompare(b.category) : 0) || (b.score ?? -1) - (a.score ?? -1)).map(s => `<tr><td>${esc(s.name)}${s.certified ? ' <span class="badge cert">C</span>' : ''}</td>${d.set.panel ? `<td>${esc(s.category)}</td>` : ''}
         <td><b>${s.skipped ? 'skipped' : s.score}</b></td><td>${esc(s.skipped ? s.skip_reason : s.did_well)}</td><td>${esc(s.work_on)}</td></tr>`).join('')}
     </table></div>
   </div>`).join('')}
@@ -532,18 +546,24 @@ async function viewPresent(setId) {
     <div class="card">
       <h1>${esc(c.title)}</h1>
       <div class="meta">Clip ${fmtTime(c.start_s)}–${fmtTime(c.start_s + c.len_s)} · ${sc.length} scores</div>
+      ${c.by_category ? `
+      <div class="tablewrap" style="margin-top:14px"><table>
+        <tr><th>Category</th><th>Scores</th><th>Lowest</th><th>Middle</th><th>Highest</th><th>Benchmark</th></tr>
+        ${c.by_category.map(b => `<tr><td><b>${esc(b.category)}</b></td><td>${b.count}</td><td>${b.min ?? '–'}</td><td><b>${b.median ?? '–'}</b></td><td>${b.max ?? '–'}</td><td>${b.benchmark ?? '–'}</td></tr>`).join('')}
+      </table></div>
+      ${c.by_category.map(b => `<h3 style="margin-top:16px">${esc(b.category)}</h3>${spreadSvg(sc.filter(s => s.category === b.category).map(s => ({ score: s.score, certified: s.certified })), b)}`).join('')}` : `
       <div class="row" style="margin-top:14px">
         <div class="stat"><span>lowest</span><div class="bignum">${c.min ?? '–'}</div></div>
         <div class="stat"><span>middle</span><div class="bignum">${c.median ?? '–'}</div></div>
         <div class="stat"><span>highest</span><div class="bignum">${c.max ?? '–'}</div></div>
         <div class="stat"><span>benchmark</span><div class="bignum">${c.benchmark ?? '–'}</div></div>
       </div>
-      <div style="margin-top:18px">${spreadSvg(sc.map(s => ({ score: s.score, certified: s.certified })), { ...c, big: true })}</div>
+      <div style="margin-top:18px">${spreadSvg(sc.map(s => ({ score: s.score, certified: s.certified })), { ...c, big: true })}</div>`}
       <div class="actions"><button class="primary" id="replay">Play the clip</button><button class="secondary" id="tc" style="color:#eef1f6">${showComments ? 'Hide' : 'Show'} comments</button></div>
       <div class="stage hidden" id="pstage" style="margin-top:14px;max-width:640px"><div class="yt" id="pyt"></div></div>
     </div>
-    ${showComments ? `<div class="card"><h2>Did well</h2><div class="comments">${sc.map(s => `<div>${esc(s.did_well)} <span class="meta">(${s.score})</span></div>`).join('')}</div>
-      <h2 style="margin-top:18px">Work on</h2><div class="comments">${sc.map(s => `<div>${esc(s.work_on)} <span class="meta">(${s.score})</span></div>`).join('')}</div></div>` : ''}`;
+    ${showComments ? `<div class="card"><h2>Did well</h2><div class="comments">${sc.map(s => `<div>${esc(s.did_well)} <span class="meta">(${d.set.panel ? esc(s.category) + ' · ' : ''}${s.score})</span></div>`).join('')}</div>
+      <h2 style="margin-top:18px">Work on</h2><div class="comments">${sc.map(s => `<div>${esc(s.work_on)} <span class="meta">(${d.set.panel ? esc(s.category) + ' · ' : ''}${s.score})</span></div>`).join('')}</div></div>` : ''}`;
     $('#prev').onclick = () => go(-1); $('#nextb').onclick = () => go(1);
     $('#tc').onclick = () => { showComments = !showComments; draw(); };
     $('#replay').onclick = async () => {
@@ -563,16 +583,21 @@ async function viewPresent(setId) {
 
 // ---------------- leader: manage a set ----------------
 async function viewSet(setId) {
-  const [d, peopleRes, list] = await Promise.all([api('GET', `/api/sets/${setId}`), api('GET', '/api/people'), api('GET', '/api/sets')]);
+  const d = await api('GET', `/api/sets/${setId}`);
   const s = d.set, draft = s.status === 'draft', open = s.status === 'open', closed = s.status === 'closed';
+  // A panel set can invite anyone with a category, so leaders need the full people list for it.
+  const [peopleRes, list] = await Promise.all([api('GET', s.panel ? '/api/people?all=1' : '/api/people'), api('GET', '/api/sets')]);
   const invitedIds = new Set(d.invitations.map(i => i.person_id));
-  const candidates = peopleRes.people.filter(p => p.active && !invitedIds.has(p.id) && (p.category === s.category || p.role === 'admin'));
-  const reusable = list.managed.filter(m => m.id !== s.id && m.category === s.category && m.clip_count > 0);
+  const candidates = peopleRes.people.filter(p => p.active && !invitedIds.has(p.id) && (s.panel ? (p.category || p.role === 'admin') : (p.category === s.category || p.role === 'admin')))
+    .sort((a, b) => (a.category || '').localeCompare(b.category || '') || (a.name || a.email).localeCompare(b.name || b.email));
+  // Benchmarks are per category, so clips can be reused from any set you manage.
+  const reusable = list.managed.filter(m => m.id !== s.id && m.clip_count > 0);
 
   app().innerHTML = `
   <div class="card">
     <h1>${esc(s.name)} <span class="badge ${s.status}">${s.status}</span></h1>
-    <p class="meta">${esc(s.category)} · due ${prettyDate(s.due_date)} · ${d.clips.length} clips · ${d.invitations.length} judges</p>
+    <p class="meta">${esc(catLabel(s))} · due ${prettyDate(s.due_date)} · ${d.clips.length} clips · ${d.invitations.length} judges</p>
+    ${s.panel ? '<p class="meta">Panel set: judges from every category hear the same clips and score through their own category. Results and benchmarks are shown per category.</p>' : ''}
     ${!closed ? `<details><summary class="meta">Edit name or due date</summary>
       <div class="row"><div><label>Name</label><input id="e-name" type="text" value="${esc(s.name)}"></div>
       <div><label>Due date</label><input id="e-due" type="date" value="${s.due_date}"></div></div>
@@ -599,8 +624,8 @@ async function viewSet(setId) {
     <div class="actions"><button class="primary" id="addvids">Check and add videos</button></div>
     <p class="meta">Your browser plays each video silently for a moment to measure its length. Keep this page open until it finishes.</p>
     <div id="vmsg" class="msg"></div>` : ''}
-    ${draft && reusable.length ? `<details style="margin-top:12px"><summary class="meta">Reuse the clips from an earlier set (same 20 seconds, so benchmarks build up)</summary>
-      <div class="row"><select id="reuse">${reusable.map(r => `<option value="${r.id}">${esc(r.name)} (${r.clip_count} clips)</option>`).join('')}</select>
+    ${draft && reusable.length ? `<details style="margin-top:12px"><summary class="meta">Reuse the clips from an earlier set (same 20 seconds, so benchmarks build up — kept separate per category)</summary>
+      <div class="row"><select id="reuse">${reusable.map(r => `<option value="${r.id}">${esc(r.name)} — ${esc(catLabel(r))} (${r.clip_count} clips)</option>`).join('')}</select>
       <button class="secondary" id="reusebtn" style="flex:0 0 auto">Copy clips</button></div></details>` : ''}
   </div>
 
@@ -608,12 +633,12 @@ async function viewSet(setId) {
     <h2>Judges</h2>
     <div class="list">${d.invitations.length ? d.invitations.map(i => `
       <div class="item"><div class="grow"><b>${esc(i.name || i.email)}</b> ${i.certified ? '<span class="badge cert">certified</span>' : '<span class="badge">candidate</span>'}
-        <div class="meta">${esc(i.email)} · ${i.done_count}/${d.clips.length} done${i.finished_at ? ' · finished' : ''}${!draft && !i.emailed_at ? ' · not emailed yet' : ''}</div></div>
+        <div class="meta">${esc(i.email)}${s.panel ? ' · ' + esc(i.category || i.role) : ''} · ${i.done_count}/${d.clips.length} done${i.finished_at ? ' · finished' : ''}${!draft && !i.emailed_at ? ' · not emailed yet' : ''}</div></div>
         ${!closed && !i.done_count ? `<button class="danger small" data-uninv="${i.person_id}">Remove</button>` : ''}</div>`).join('') : '<p class="meta">No judges invited yet.</p>'}</div>
     ${!closed ? `
-    ${candidates.length ? `<label>Invite people already in ${esc(s.category)}</label>
-      <div>${candidates.map(p => `<label class="check"><input type="checkbox" data-cand="${esc(p.email)}"> ${esc(p.name || p.email)} <span class="meta">${p.role === 'judge' ? (p.certified ? 'certified' : 'candidate') : p.role}${p.id === state.person.id ? ' (you)' : ''}</span></label>`).join('')}</div>` : ''}
-    <label for="newjudges">Invite new judges, one per line <span class="hint">— email, name, and “certified” if they are, e.g. <code>jo@example.com, Jo Smith, certified</code></span></label>
+    ${candidates.length ? `<label>Invite people already in ${s.panel ? 'the app' : esc(s.category)}</label>
+      <div>${candidates.map(p => `<label class="check"><input type="checkbox" data-cand="${esc(p.email)}"> ${esc(p.name || p.email)} <span class="meta">${s.panel && p.category ? esc(p.category) + ' · ' : ''}${p.role === 'judge' ? (p.certified ? 'certified' : 'candidate') : p.role}${p.id === state.person.id ? ' (you)' : ''}</span></label>`).join('')}</div>` : ''}
+    <label for="newjudges">Invite new judges, one per line <span class="hint">— email, name, and “certified” if they are${s.panel ? ', plus their category' : ''}, e.g. <code>jo@example.com, Jo Smith, certified${s.panel ? ', Music' : ''}</code></span></label>
     <textarea id="newjudges" class="code"></textarea>
     <div class="actions"><button class="primary" id="invite">Invite</button></div>
     <p class="meta">${open ? 'New judges are emailed straight away.' : 'Judges are emailed when you publish.'}</p>
@@ -664,7 +689,10 @@ async function viewSet(setId) {
     const people = $$('[data-cand]').filter(c => c.checked).map(c => ({ email: c.dataset.cand }));
     for (const line of $('#newjudges').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
       const parts = line.split(/[,\t;]/).map(x => x.trim());
-      people.push({ email: parts[0], name: parts[1] || '', certified: /certified|^yes$|^y$/i.test(parts[2] || '') });
+      const isCat = (x) => state.categories.some(c => c.toLowerCase() === x.toLowerCase());
+      const category = state.categories.find(c => parts.slice(1).some(x => x.toLowerCase() === c.toLowerCase()));
+      const name = (parts[1] && !isCat(parts[1]) && !/^(certified|yes|y)$/i.test(parts[1])) ? parts[1] : '';
+      people.push({ email: parts[0], name, certified: parts.slice(1).some(x => /^(certified|yes|y)$/i.test(x)), category });
     }
     if (!people.length) return showMsg($('#imsg'), 'Tick someone or add an email address.');
     busy(invBtn, true, 'Inviting…');

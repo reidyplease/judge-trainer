@@ -28,9 +28,15 @@ export async function updateMe(request, person, env) {
   return json({ ok: true });
 }
 
-// GET /api/people — admin: everyone; leader: their category
-export async function listPeople(person, env) {
+// GET /api/people — admin: everyone; leader: their category.
+// GET /api/people?all=1 — leaders also see active people in every category, to invite them to a
+// panel (all-categories) set. Editing is still limited to their own category's judges.
+export async function listPeople(person, env, all = false) {
   requireRole(person, 'admin', 'leader');
+  if (all && person.role === 'leader') {
+    const { results } = await env.DB.prepare('SELECT * FROM people WHERE active = 1 ORDER BY category, name').all();
+    return json({ people: results.map(publicPerson) });
+  }
   const stmt = person.role === 'admin'
     ? env.DB.prepare('SELECT * FROM people ORDER BY active DESC, role, category, name')
     : env.DB.prepare('SELECT * FROM people WHERE category = ? ORDER BY active DESC, name').bind(person.category);

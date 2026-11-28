@@ -17,7 +17,7 @@ const routes = [
   ['POST', '/api/me', (p, r, me, env) => admin.updateMe(r, me, env)],
   ['GET', '/api/me/measures', (p, r, me, env) => judge.myMeasures(me, env)],
 
-  ['GET', '/api/people', (p, r, me, env) => admin.listPeople(me, env)],
+  ['GET', '/api/people', (p, r, me, env) => admin.listPeople(me, env, new URL(r.url).searchParams.get('all') === '1')],
   ['POST', '/api/people', (p, r, me, env) => admin.addPerson(r, me, env)],
   ['POST', '/api/people/:id', (p, r, me, env) => admin.updatePerson(+p.id, r, me, env)],
   ['GET', '/api/settings', (p, r, me, env) => admin.getSettingsRoute(me, env)],
